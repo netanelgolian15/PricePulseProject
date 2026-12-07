@@ -67,11 +67,7 @@ Resources:
         - email
       UsernameAttributes:
         - email
-      Schema:
-        - Name: name
-          AttributeDataType: String
-          Required: true
-          Mutable: true
+      
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -211,6 +207,32 @@ Resources:
             Path: /scrape
             Method: post
 
+  # 6. Frontend Static Website Hosting (S3)
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "pricepulse-web-${AWS::AccountId}"
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub "${FrontendBucket.Arn}/*"
+
 Outputs:
   ApiUrl:
     Description: API Gateway endpoint URL
@@ -221,3 +243,6 @@ Outputs:
   UserPoolClientId:
     Description: Cognito App Client ID
     Value: !Ref UserPoolClient
+  WebsiteUrl:
+    Description: PricePulse Frontend S3 Website URL
+    Value: !GetAtt FrontendBucket.WebsiteURL
