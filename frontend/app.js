@@ -101,11 +101,12 @@ function handleLogin(e) {
         Password: password
     });
 
-    const cognitoUser = new AmazonCognitoIdentity.CognitoUser({
+   const cognitoUser = new AmazonCognitoIdentity.CognitoUser({
         Username: email,
         Pool: userPool
     });
-
+    cognitoUser.setAuthenticationFlowType('USER_PASSWORD_AUTH');
+    
     cognitoUser.authenticateUser(authDetails, {
         onSuccess: (session) => {
             currentUser = cognitoUser;
