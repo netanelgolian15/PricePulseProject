@@ -1,0 +1,19 @@
+﻿# Dependencies & Virtual Environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+
+# AWS SAM / Build outputs
+.aws-sam/
+dist/
+build/
+
+# IDE & OS hidden folders
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment secrets
+.env
