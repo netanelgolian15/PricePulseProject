@@ -7,6 +7,16 @@ Parameters:
     Type: String
     Description: ARN of the existing LabRole in the AWS Academy account
 
+Globals:
+  Function:
+    Runtime: python3.12
+    Role: !Ref LabRoleArn
+    Timeout: 15
+    Environment:
+      Variables:
+        PRODUCTS_TABLE: !Ref ProductsTable
+        WATCHLIST_TABLE: !Ref WatchlistTable
+
 Resources:
   # 1. DynamoDB Tables
   ProductsTable:
@@ -37,7 +47,13 @@ Resources:
         - AttributeName: productId
           KeyType: RANGE
 
-  # 2. Amazon Cognito (Auth + Groups)
+  # 2. Amazon Cognito (Auth + Groups + Auto-Assign Users Group)
+  PostConfirmationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: auth_trigger.lambda_handler
+
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -46,11 +62,26 @@ Resources:
         - email
       UsernameAttributes:
         - email
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Required: true
+          Mutable: true
       Policies:
         PasswordPolicy:
           MinimumLength: 8
           RequireLowercase: true
           RequireNumbers: true
+      LambdaConfig:
+        PostConfirmation: !GetAtt PostConfirmationFunction.Arn
+
+  PostConfirmationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref PostConfirmationFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
 
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
@@ -73,7 +104,7 @@ Resources:
       GroupName: Admins
       UserPoolId: !Ref UserPool
 
-  # 3. API Gateway
+  # 3. API Gateway with Cognito Authorizer
   PricePulseApi:
     Type: AWS::Serverless::Api
     Properties:
@@ -82,18 +113,19 @@ Resources:
         AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
         AllowHeaders: "'Content-Type,Authorization'"
         AllowOrigin: "'*'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt UserPool.Arn
 
-  # 4. Health Check / Catalog Lambda (Initial Skeleton)
+  # 4. Lambda Functions
   CatalogFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: src/
       Handler: catalog.lambda_handler
-      Runtime: python3.12
-      Role: !Ref LabRoleArn
-      Environment:
-        Variables:
-          PRODUCTS_TABLE: !Ref ProductsTable
       Events:
         GetProducts:
           Type: Api
@@ -101,6 +133,55 @@ Resources:
             RestApiId: !Ref PricePulseApi
             Path: /products
             Method: get
+        CreateProduct:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /products
+            Method: post
+        UpdateProduct:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /products/{productId}
+            Method: put
+        DeleteProduct:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /products/{productId}
+            Method: delete
+
+  WatchlistFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: watchlist.lambda_handler
+      Events:
+        GetWatchlist:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /watchlist
+            Method: get
+        AddWatchlist:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /watchlist
+            Method: post
+        UpdateWatchlist:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /watchlist/{productId}
+            Method: put
+        DeleteWatchlist:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /watchlist/{productId}
+            Method: delete
 
 Outputs:
   ApiUrl:
