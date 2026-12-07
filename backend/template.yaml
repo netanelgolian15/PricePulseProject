@@ -6,16 +6,20 @@ Parameters:
   LabRoleArn:
     Type: String
     Description: ARN of the existing LabRole in the AWS Academy account
+  SenderEmail:
+    Type: String
+    Default: netanelgolian@gmail.com
+    Description: Verified SES email address for sending price drop alerts
 
 Globals:
   Function:
     Runtime: python3.12
-    Role: !Ref LabRoleArn
-    Timeout: 15
+    Timeout: 25
     Environment:
       Variables:
         PRODUCTS_TABLE: !Ref ProductsTable
         WATCHLIST_TABLE: !Ref WatchlistTable
+        SENDER_EMAIL: !Ref SenderEmail
 
 Resources:
   # 1. DynamoDB Tables
@@ -53,6 +57,7 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: auth_trigger.lambda_handler
+      Role: !Ref LabRoleArn
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -126,6 +131,7 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: catalog.lambda_handler
+      Role: !Ref LabRoleArn
       Events:
         GetProducts:
           Type: Api
@@ -157,6 +163,7 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: watchlist.lambda_handler
+      Role: !Ref LabRoleArn
       Events:
         GetWatchlist:
           Type: Api
@@ -182,6 +189,27 @@ Resources:
             RestApiId: !Ref PricePulseApi
             Path: /watchlist/{productId}
             Method: delete
+
+  # 5. Price Scraper + EventBridge Schedule + SES Alerts
+  ScraperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: scraper.lambda_handler
+      Role: !Ref LabRoleArn
+      Events:
+        DailyScrapeSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 8 * * ? *)
+            Description: Daily scheduled price scraping at 08:00 UTC
+            Enabled: true
+        ManualAdminScrape:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PricePulseApi
+            Path: /scrape
+            Method: post
 
 Outputs:
   ApiUrl:

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PricePulse | מערכת חכמה למעקב והשוואת מחירים</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Amazon Cognito Identity SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6.3.12/dist/amazon-cognito-identity.min.js"></script>
+    <!-- Chart.js for Price History -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation Bar (Hidden until login) -->
+    <header id="navbar" class="navbar hidden">
+        <div class="nav-brand">
+            <span class="logo-icon">⚡</span>
+            <span class="logo-text">PricePulse</span>
+        </div>
+        <nav class="nav-links">
+            <button class="nav-btn active" data-view="catalog" onclick="switchView('catalog')">קטלוג מוצרים</button>
+            <button class="nav-btn" data-view="watchlist" onclick="switchView('watchlist')">המעקב שלי</button>
+            <button id="admin-nav-btn" class="nav-btn admin-badge hidden" data-view="admin" onclick="switchView('admin')">ניהול מערכת (Admin)</button>
+        </nav>
+        <div class="nav-user">
+            <span id="user-display-email" class="user-email"></span>
+            <button class="btn-outline" onclick="logout()">התנתק</button>
+        </div>
+    </header>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- VIEW 1: Authentication (Login / Register / Confirm Email) -->
+    <main id="auth-view" class="auth-container">
+        <div class="auth-card">
+            <div class="auth-header">
+                <h1>⚡ PricePulse</h1>
+                <p>מעקב מחירים חכם והשוואה בין KSP, Ivory, Bug ו-Amazon</p>
+            </div>
+
+            <div class="auth-tabs">
+                <button id="tab-login" class="tab-btn active" onclick="toggleAuthMode('login')">התחברות</button>
+                <button id="tab-register" class="tab-btn" onclick="toggleAuthMode('register')">הרשמה</button>
+            </div>
+
+            <!-- Login Form (UC-02) -->
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label>כתובת אימייל</label>
+                    <input type="email" id="login-email" required placeholder="name@example.com">
+                </div>
+                <div class="form-group">
+                    <label>סיסמה</label>
+                    <input type="password" id="login-password" required placeholder="הזן סיסמה">
+                </div>
+                <button type="submit" class="btn-primary full-width">התחבר למערכת</button>
+            </form>
+
+            <!-- Register Form (UC-01) -->
+            <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
+                <div class="form-group">
+                    <label>שם מלא</label>
+                    <input type="text" id="reg-name" required placeholder="לדוגמה: נתנאל גוליאן">
+                </div>
+                <div class="form-group">
+                    <label>כתובת אימייל (תשמש גם להתראות מחיר)</label>
+                    <input type="email" id="reg-email" required placeholder="name@example.com">
+                </div>
+                <div class="form-group">
+                    <label>סיסמה (לפחות 8 תווים, אות קטנה ומספר)</label>
+                    <input type="password" id="reg-password" required minlength="8" placeholder="לדוגמה: Pass1234">
+                </div>
+                <button type="submit" class="btn-primary full-width">צור חשבון</button>
+            </form>
+
+            <!-- Email Verification Form (UC-01 Step 2) -->
+            <form id="confirm-form" class="hidden" onsubmit="handleConfirmSignUp(event)">
+                <p class="info-text">שלחנו קוד אימות בן 6 ספרות לכתובת המייל שהזנת. הזן אותו כאן להשלמת ההרשמה:</p>
+                <div class="form-group">
+                    <label>קוד אימות</label>
+                    <input type="text" id="confirm-code" required placeholder="123456">
+                </div>
+                <button type="submit" class="btn-primary full-width">אמת חשבון והמשך</button>
+            </form>
+        </div>
+    </main>
+
+    <!-- VIEW 2: Product Catalog (UC-03, UC-04) -->
+    <section id="catalog-view" class="container hidden">
+        <div class="section-header">
+            <div>
+                <h2>קטלוג מוצרים למעקב</h2>
+                <p class="subtitle">בחר מוצר והגדר מחיר יעד כדי לפתוח השוואת חנויות מלאה, גרף היסטוריה והתראות מייל</p>
+            </div>
+            <div class="filters">
+                <input type="text" id="catalog-search" placeholder="חיפוש מוצר..." oninput="renderCatalog()">
+                <select id="catalog-category-filter" onchange="renderCatalog()">
+                    <option value="ALL">כל הקטגוריות</option>
+                    <option value="מחשבים ולפטופים">מחשבים ולפטופים</option>
+                    <option value="סמארטפונים">סמארטפונים</option>
+                    <option value="גיימינג וקונסולות">גיימינג וקונסולות</option>
+                    <option value="אודיו ואביזרים">אודיו ואביזרים</option>
+                </select>
+            </div>
+        </div>
+        <div id="catalog-grid" class="cards-grid"></div>
+    </section>
+
+    <!-- VIEW 3: Personal Watchlist (UC-05, UC-06, UC-07) -->
+    <section id="watchlist-view" class="container hidden">
+        <div class="section-header">
+            <div>
+                <h2>רשימת המעקב האישית שלי</h2>
+                <p class="subtitle">צפה בהשוואת המחירים בזמן אמת בין הרשתות, עדכן מחירי יעד או בדוק את מגמת המחירים</p>
+            </div>
+            <button class="btn-secondary" onclick="loadWatchlist()">🔄 רענן מחירים</button>
+        </div>
+        <div id="watchlist-grid" class="cards-grid"></div>
+    </section>
+
+    <!-- VIEW 4: Admin Control Panel (UC-10, UC-11, UC-12) -->
+    <section id="admin-view" class="container hidden">
+        <div class="section-header">
+            <div>
+                <h2>פאנל ניהול מערכת (Admins)</h2>
+                <p class="subtitle">ניהול קטלוג המוצרים והפעלת מנוע איסוף המחירים בזמן אמת</p>
+            </div>
+            <button id="force-scrape-btn" class="btn-accent" onclick="triggerManualScrape()">
+                🚀 הפעל סריקת מחירים ושליחת התראות כעת
+            </button>
+        </div>
+
+        <div class="admin-layout">
+            <!-- Add / Edit Product Form -->
+            <div class="card admin-form-card">
+                <h3 id="admin-form-title">הוספת מוצר חדש לקטלוג</h3>
+                <form id="admin-product-form" onsubmit="handleAdminSaveProduct(event)">
+                    <input type="hidden" id="admin-edit-id">
+                    <div class="form-group">
+                        <label>שם המוצר</label>
+                        <input type="text" id="admin-prod-name" required placeholder="לדוגמה: Apple MacBook Air M3">
+                    </div>
+                    <div class="form-group">
+                        <label>קטגוריה</label>
+                        <select id="admin-prod-category" required>
+                            <option value="מחשבים ולפטופים">מחשבים ולפטופים</option>
+                            <option value="סמארטפונים">סמארטפונים</option>
+                            <option value="גיימינג וקונסולות">גיימינג וקונסולות</option>
+                            <option value="אודיו ואביזרים">אודיו ואביזרים</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>קישור לתמונת מוצר (URL - אופציונלי)</label>
+                        <input type="url" id="admin-prod-img" placeholder="https://...">
+                    </div>
+                    <div class="stores-inputs">
+                        <label class="section-label">קישורי רשתות לסריקה (הזן לפחות רשת אחת):</label>
+                        <input type="url" id="url-KSP" placeholder="קישור KSP (לדוגמה: https://ksp.co.il/web/item/1)">
+                        <input type="url" id="url-Ivory" placeholder="קישור Ivory (לדוגמה: https://www.ivory.co.il/catalog.php?id=1)">
+                        <input type="url" id="url-Bug" placeholder="קישור Bug (לדוגמה: https://www.bug.co.il/brand/item1)">
+                        <input type="url" id="url-Amazon" placeholder="קישור Amazon (לדוגמה: https://www.amazon.com/dp/B001)">
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn-primary">שמור מוצר</button>
+                        <button type="button" id="admin-cancel-edit" class="btn-outline hidden" onclick="resetAdminForm()">ביטול עריכה</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Admin Products Table -->
+            <div class="card admin-table-card">
+                <h3>מוצרים קיימים בקטלוג</h3>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>שם מוצר</th>
+                                <th>קטגוריה</th>
+                                <th>רשתות מוגדרות</th>
+                                <th>פעולות</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-products-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- MODAL 1: Add to Watchlist (Set Target Price - UC-04) -->
+    <div id="add-watch-modal" class="modal hidden">
+        <div class="modal-content small-modal">
+            <span class="close-modal" onclick="closeModal('add-watch-modal')">&times;</span>
+            <h3>הוספה לרשימת המעקב</h3>
+            <p id="watch-modal-prod-name" class="highlight-text"></p>
+            <form onsubmit="confirmAddToWatchlist(event)">
+                <input type="hidden" id="watch-modal-prod-id">
+                <div class="form-group">
+                    <label>מחיר יעד להתראה במייל (₪)</label>
+                    <input type="number" id="watch-modal-target" required min="1" step="0.01" placeholder="לדוגמה: 3500">
+                </div>
+                <button type="submit" class="btn-primary full-width">התחל מעקב</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Store Comparison & Price History Chart (UC-06, UC-07) -->
+    <div id="details-modal" class="modal hidden">
+        <div class="modal-content large-modal">
+            <span class="close-modal" onclick="closeModal('details-modal')">&times;</span>
+            <h2 id="details-prod-name"></h2>
+            <p id="details-target-badge" class="target-summary"></p>
+
+            <div class="details-grid">
+                <!-- Store Price Comparison Table (UC-06) -->
+                <div>
+                    <h3>השוואת מחירים בין רשתות</h3>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>רשת</th>
+                                <th>מחיר נוכחי</th>
+                                <th>קישור לרכישה</th>
+                            </tr>
+                        </thead>
+                        <tbody id="details-stores-tbody"></tbody>
+                    </table>
+                </div>
+
+                <!-- Price History Line Chart (UC-07) -->
+                <div>
+                    <h3>היסטוריית מחירים</h3>
+                    <div class="chart-wrapper">
+                        <canvas id="priceHistoryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
