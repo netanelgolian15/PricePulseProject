@@ -414,7 +414,7 @@ function renderPriceHistoryChart(item) {
     const labels = history.map(h => h.date);
     const stores = Object.keys(item.storeUrls || {});
     const palette = {
-        KSP: '#2563eb',
+        TMS: '#2563eb',
         Ivory: '#16a34a',
         Bug: '#dc2626',
         Amazon: '#f59e0b'
@@ -506,7 +506,7 @@ async function handleAdminSaveProduct(e) {
     const imageUrl = document.getElementById('admin-prod-img').value.trim();
 
     const storeUrls = {};
-    ['KSP', 'Ivory', 'Bug', 'Amazon'].forEach(store => {
+    ['TMS', 'Ivory', 'Bug', 'Amazon'].forEach(store => {
         const val = document.getElementById(`url-${store}`).value.trim();
         if (val) storeUrls[store] = val;
     });
@@ -542,7 +542,7 @@ function startEditProduct(productId) {
     document.getElementById('admin-prod-img').value = prod.imageUrl || '';
     document.getElementById('admin-cancel-edit').classList.remove('hidden');
 
-    ['KSP', 'Ivory', 'Bug', 'Amazon'].forEach(store => {
+    ['TMS', 'Ivory', 'Bug', 'Amazon'].forEach(store => {
         document.getElementById(`url-${store}`).value = (prod.stores || []).includes(store)
             ? `https://www.${store.toLowerCase()}.co.il/item/${prod.productId}`
             : '';
