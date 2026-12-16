@@ -6,10 +6,6 @@ Parameters:
   LabRoleArn:
     Type: String
     Description: ARN of the existing LabRole in the AWS Academy account
-  SenderEmail:
-    Type: String
-    Default: netanelgolian@gmail.com
-    Description: Verified SES email address for sending price drop alerts
 
 Globals:
   Function:
@@ -19,7 +15,7 @@ Globals:
       Variables:
         PRODUCTS_TABLE: !Ref ProductsTable
         WATCHLIST_TABLE: !Ref WatchlistTable
-        SENDER_EMAIL: !Ref SenderEmail
+        ALERTS_TOPIC_ARN: !Ref PricePulseAlertsTopic
 
 Resources:
   # 1. DynamoDB Tables
@@ -51,6 +47,13 @@ Resources:
         - AttributeName: productId
           KeyType: RANGE
 
+  # SNS Topic for Email Price Drop Alerts
+  PricePulseAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: PricePulseAlertsTopic
+      DisplayName: PricePulse Alerts
+
   # 2. Amazon Cognito (Auth + Groups + Auto-Assign Users Group)
   PostConfirmationFunction:
     Type: AWS::Serverless::Function
@@ -67,7 +70,6 @@ Resources:
         - email
       UsernameAttributes:
         - email
-      
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -186,7 +188,7 @@ Resources:
             Path: /watchlist/{productId}
             Method: delete
 
-  # 5. Price Scraper + EventBridge Schedule + SES Alerts
+  # 5. Price Scraper + EventBridge Schedule + SNS Alerts
   ScraperFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -246,3 +248,6 @@ Outputs:
   WebsiteUrl:
     Description: PricePulse Frontend S3 Website URL
     Value: !GetAtt FrontendBucket.WebsiteURL
+  AlertsTopicArn:
+    Description: SNS Topic ARN for Price Drop Email Alerts
+    Value: !Ref PricePulseAlertsTopic

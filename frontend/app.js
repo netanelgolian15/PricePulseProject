@@ -32,7 +32,7 @@ function showToast(message, type = 'info') {
     const toast = document.getElementById('toast');
     toast.textContent = message;
     toast.className = `toast ${type}`;
-    setTimeout(() => toast.classList.add('hidden'), 4000);
+    setTimeout(() => toast.classList.add('hidden'), 5000);
 }
 
 // ==========================================
@@ -143,7 +143,7 @@ function onAuthenticated(session) {
     const groups = payload['cognito:groups'] || [];
     isAdminUser = Array.isArray(groups) ? groups.includes('Admins') : String(groups).includes('Admins');
 
-    document.getElementById('user-display-email').textContent = `${email}${isAdminUser ? ' (Admin)' : ''}`;
+    document.getElementById('user-display-email').textContent = email;
     document.getElementById('admin-nav-btn').classList.toggle('hidden', !isAdminUser);
 
     document.getElementById('auth-view').classList.add('hidden');
@@ -163,6 +163,33 @@ function logout() {
     document.querySelectorAll('section.container').forEach(sec => sec.classList.add('hidden'));
     document.getElementById('auth-view').classList.remove('hidden');
     showToast('התנתקת מהמערכת');
+}
+
+function deleteAccount() {
+    if (!currentUser) return;
+    if (!confirm('האם אתה בטוח שברצונך למחוק את החשבון לצמיתות? פעולה זו אינה ניתנת לביטול.')) return;
+
+    currentUser.getSession((err, session) => {
+        if (err || !session || !session.isValid()) {
+            showToast('פג תוקף החיבור. התחבר מחדש כדי למחוק את החשבון.', 'error');
+            logout();
+            return;
+        }
+
+        currentUser.deleteUser((delErr) => {
+            if (delErr) {
+                showToast(delErr.message || 'שגיאה במחיקת החשבון', 'error');
+                return;
+            }
+            currentUser = null;
+            idToken = null;
+            isAdminUser = false;
+            document.getElementById('navbar').classList.add('hidden');
+            document.querySelectorAll('section.container').forEach(sec => sec.classList.add('hidden'));
+            document.getElementById('auth-view').classList.remove('hidden');
+            showToast('החשבון נמחק לצמיתות.', 'success');
+        });
+    });
 }
 
 // Generic Authenticated API Request Helper
@@ -497,7 +524,7 @@ function renderAdminTable() {
     `).join('');
 }
 
-// UC-10 & UC-11: Create or Update Catalog Product
+// UC-10 & UC-11: Create or Update Catalog Product (Add/Edit/Remove Stores)
 async function handleAdminSaveProduct(e) {
     e.preventDefault();
     const editId = document.getElementById('admin-edit-id').value;
@@ -519,7 +546,7 @@ async function handleAdminSaveProduct(e) {
     try {
         if (editId) {
             await apiCall(`/products/${editId}`, 'PUT', { name, category, imageUrl, storeUrls });
-            showToast('המוצר עודכן בהצלחה', 'success');
+            showToast('המוצר והחנויות עודכנו בהצלחה!', 'success');
         } else {
             await apiCall('/products', 'POST', { name, category, imageUrl, storeUrls });
             showToast('המוצר נוסף לקטלוג!', 'success');
@@ -536,16 +563,15 @@ function startEditProduct(productId) {
     if (!prod) return;
 
     document.getElementById('admin-edit-id').value = prod.productId;
-    document.getElementById('admin-form-title').textContent = `עריכת מוצר: ${prod.name}`;
+    document.getElementById('admin-form-title').textContent = `עריכת מוצר וחנויות: ${prod.name}`;
     document.getElementById('admin-prod-name').value = prod.name;
     document.getElementById('admin-prod-category').value = prod.category;
     document.getElementById('admin-prod-img').value = prod.imageUrl || '';
     document.getElementById('admin-cancel-edit').classList.remove('hidden');
 
+    const savedUrls = prod.storeUrls || {};
     ['TMS', 'Ivory', 'Bug', 'Amazon'].forEach(store => {
-        document.getElementById(`url-${store}`).value = (prod.stores || []).includes(store)
-            ? `https://www.${store.toLowerCase()}.co.il/item/${prod.productId}`
-            : '';
+        document.getElementById(`url-${store}`).value = savedUrls[store] || '';
     });
 }
 
@@ -575,7 +601,11 @@ async function triggerManualScrape() {
 
     try {
         const res = await apiCall('/scrape', 'POST');
-        showToast(`הסריקה הושלמה! עודכנו ${res.productsUpdated} מוצרים ונשלחו ${res.alertsSent} התראות.`, 'success');
+        if (res.emailErrors && res.emailErrors.length > 0) {
+            showToast(`הסריקה הושלמה, אך SES חסם שליחת מייל לכתובת לא מאומתת: ${res.emailErrors[0]}`, 'error');
+        } else {
+            showToast(`הסריקה הושלמה! עודכנו ${res.productsUpdated} מוצרים ונשלחו ${res.alertsSent} התראות למייל.`, 'success');
+        }
     } catch (err) {
         showToast(err.message, 'error');
     } finally {

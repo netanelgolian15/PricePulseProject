@@ -9,11 +9,11 @@ from decimal import Decimal
 from datetime import datetime, timezone
 
 dynamodb = boto3.resource('dynamodb')
-ses = boto3.client('ses', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+sns = boto3.client('sns')
 
 products_table = dynamodb.Table(os.environ['PRODUCTS_TABLE'])
 watchlist_table = dynamodb.Table(os.environ['WATCHLIST_TABLE'])
-SENDER_EMAIL = os.environ.get('SENDER_EMAIL', '')
+ALERTS_TOPIC_ARN = os.environ.get('ALERTS_TOPIC_ARN', '')
 
 CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -182,8 +182,8 @@ def scrape_store_price(store_name, url):
 
 
 def send_price_alert(to_email, product_name, best_store, best_price, target_price, store_url):
-    if not SENDER_EMAIL or not to_email:
-        return False
+    if not ALERTS_TOPIC_ARN or not to_email:
+        return False, "Missing ALERTS_TOPIC_ARN or recipient email"
     subject = f"PricePulse Alert: {product_name} dropped to ₪{best_price}!"
     body_text = (
         f"היי,\n\n"
@@ -193,18 +193,22 @@ def send_price_alert(to_email, product_name, best_store, best_price, target_pric
         f"צוות PricePulse"
     )
     try:
-        ses.send_email(
-            Source=SENDER_EMAIL,
-            Destination={'ToAddresses': [to_email]},
-            Message={
-                'Subject': {'Data': subject, 'Charset': 'UTF-8'},
-                'Body': {'Text': {'Data': body_text, 'Charset': 'UTF-8'}}
+        sns.publish(
+            TopicArn=ALERTS_TOPIC_ARN,
+            Subject=subject[:100],
+            Message=body_text,
+            MessageAttributes={
+                'userEmail': {
+                    'DataType': 'String',
+                    'StringValue': to_email
+                }
             }
         )
-        return True
+        return True, None
     except Exception as e:
-        print(f"SES send_email error to {to_email}: {str(e)}")
-        return False
+        err_msg = str(e)
+        print(f"SNS publish error for {to_email}: {err_msg}")
+        return False, err_msg
 
 
 def lambda_handler(event, context):
@@ -216,6 +220,7 @@ def lambda_handler(event, context):
         timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')
         updated_count = 0
         alerts_sent = 0
+        email_errors = []
 
         for prod in products:
             pid = prod['productId']
@@ -260,7 +265,7 @@ def lambda_handler(event, context):
                 target = float(w_item.get('targetPrice', 0))
                 already_sent = w_item.get('alertSent', False)
                 if best_price <= target and not already_sent:
-                    sent = send_price_alert(
+                    sent, err_msg = send_price_alert(
                         w_item.get('userEmail', ''),
                         prod.get('name', ''),
                         best_store,
@@ -275,11 +280,14 @@ def lambda_handler(event, context):
                             ExpressionAttributeValues={':true': True}
                         )
                         alerts_sent += 1
+                    elif err_msg:
+                        email_errors.append(f"{w_item.get('userEmail', '')}: {err_msg}")
 
         result = {
             'message': 'Scraping completed',
             'productsUpdated': updated_count,
-            'alertsSent': alerts_sent
+            'alertsSent': alerts_sent,
+            'emailErrors': email_errors
         }
         return {
             'statusCode': 200,

@@ -21,11 +21,12 @@
         <nav class="nav-links">
             <button class="nav-btn active" data-view="catalog" onclick="switchView('catalog')">קטלוג מוצרים</button>
             <button class="nav-btn" data-view="watchlist" onclick="switchView('watchlist')">המעקב שלי</button>
-            <button id="admin-nav-btn" class="nav-btn admin-badge hidden" data-view="admin" onclick="switchView('admin')">ניהול מערכת (Admin)</button>
+            <button id="admin-nav-btn" class="nav-btn admin-badge hidden" data-view="admin" onclick="switchView('admin')">ניהול מערכת</button>
         </nav>
         <div class="nav-user">
             <span id="user-display-email" class="user-email"></span>
             <button class="btn-outline" onclick="logout()">התנתק</button>
+            <button class="btn-danger" onclick="deleteAccount()">מחק חשבון</button>
         </div>
     </header>
 
@@ -120,11 +121,11 @@
         <div id="watchlist-grid" class="cards-grid"></div>
     </section>
 
-    <!-- VIEW 4: Admin Control Panel (UC-10, UC-11, UC-12) -->
+    <!-- VIEW 4: System Management Panel (UC-10, UC-11, UC-12) -->
     <section id="admin-view" class="container hidden">
         <div class="section-header">
             <div>
-                <h2>פאנל ניהול מערכת (Admins)</h2>
+                <h2>פאנל ניהול מערכת</h2>
                 <p class="subtitle">ניהול קטלוג המוצרים והפעלת מנוע איסוף המחירים בזמן אמת</p>
             </div>
             <button id="force-scrape-btn" class="btn-accent" onclick="triggerManualScrape()">
