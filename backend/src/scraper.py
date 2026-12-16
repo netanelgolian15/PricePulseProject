@@ -81,7 +81,6 @@ def extract_json_ld_price(html):
 
 def extract_ivory(url):
     html = fetch_raw(url, {'Referer': 'https://www.ivory.co.il/'})
-    # 1. Main sale/regular price inside the central product block (avoids Eilat price & side accessories)
     patterns = [
         r'מחיר במבצע:.*?<[^>]*class=["\'][^"\']*price[^"\']*["\'][^>]*>\s*([\d,]+(?:\.\d+)?)',
         r'class=["\'][^"\']*print-price[^"\']*["\'][^>]*>\s*([\d,]+(?:\.\d+)?)',
@@ -98,39 +97,23 @@ def extract_ivory(url):
     return extract_json_ld_price(html)
 
 
-def extract_ksp(url):
-    # KSP product URLs end with /item/<uin> or ?uin=<uin> — querying their internal JSON API avoids HTML bot blocks
-    m = re.search(r'/item/(\d+)', url) or re.search(r'[?&]uin=(\d+)', url)
-    if m:
-        uin = m.group(1)
-        api_url = f'https://ksp.co.il/m_action/api/item/{uin}'
-        try:
-            raw_json = fetch_raw(api_url, {
-                'Accept': 'application/json, text/plain, */*',
-                'Referer': url,
-                'X-Requested-With': 'XMLHttpRequest'
-            })
-            data = json.loads(raw_json)
-            result = data.get('result', data)
-            item_data = result.get('data', result) if isinstance(result, dict) else {}
-            for key in ('price', 'discount_price', 'final_price', 'regular_price'):
-                p = clean_num(item_data.get(key))
-                if p:
-                    return p
-        except Exception as e:
-            print(f"KSP API fallback to HTML for {uin}: {e}")
-
-    html = fetch_raw(url, {'Referer': 'https://ksp.co.il/'})
-    p = extract_json_ld_price(html)
-    if p:
-        return p
-    for pat in [r'"price"\s*:\s*"?([\d.,]+)"?', r'property=["\']product:price:amount["\'][^>]*content=["\']([\d.,]+)["\']']:
-        m_html = re.search(pat, html, re.IGNORECASE)
-        if m_html:
-            p = clean_num(m_html.group(1))
+def extract_tms(url):
+    html = fetch_raw(url, {'Referer': 'https://tms.co.il/'})
+    patterns = [
+        r'property=["\']product:price:amount["\'][^>]*content=["\']([\d.,]+)["\']',
+        r'content=["\']([\d.,]+)["\'][^>]*property=["\']product:price:amount["\']',
+        r'itemprop=["\']price["\'][^>]*content=["\']([\d.,]+)["\']',
+        r'class=["\'][^"\']*price-new[^"\']*["\'][^>]*>[^<]*?([\d,]+(?:\.\d+)?)',
+        r'id=["\']price-old["\'][^>]*>.*?<[^>]*>[^<]*?([\d,]+(?:\.\d+)?)',
+        r'class=["\'][^"\']*product-price[^"\']*["\'][^>]*>[^<]*?([\d,]+(?:\.\d+)?)'
+    ]
+    for pat in patterns:
+        m = re.search(pat, html, re.DOTALL | re.IGNORECASE)
+        if m:
+            p = clean_num(m.group(1))
             if p:
                 return p
-    return None
+    return extract_json_ld_price(html)
 
 
 def extract_bug(url):
@@ -155,7 +138,6 @@ def extract_bug(url):
 
 def extract_amazon(url):
     html = fetch_raw(url, {'Referer': 'https://www.amazon.com/'})
-    # Main buybox price (whole + fraction)
     m_whole = re.search(r'id=["\']corePriceDisplay_desktop_feature_div["\'].*?class=["\']a-price-whole["\'][^>]*>([\d,]+)', html, re.DOTALL)
     if m_whole:
         whole = m_whole.group(1).replace(',', '')
@@ -186,13 +168,12 @@ def scrape_store_price(store_name, url):
     try:
         if 'ivory' in s_lower or 'ivory.co.il' in u_lower:
             return extract_ivory(url)
-        if 'ksp' in s_lower or 'ksp.co.il' in u_lower:
-            return extract_ksp(url)
+        if 'tms' in s_lower or 'tms.co.il' in u_lower:
+            return extract_tms(url)
         if 'bug' in s_lower or 'bug.co.il' in u_lower:
             return extract_bug(url)
         if 'amazon' in s_lower or 'amazon.' in u_lower:
             return extract_amazon(url)
-        # Generic fallback for any other store
         html = fetch_raw(url)
         return extract_json_ld_price(html)
     except Exception as e:
@@ -247,7 +228,6 @@ def lambda_handler(event, context):
                 if price is not None:
                     new_prices[store] = Decimal(str(price))
                 elif store in prev_prices:
-                    # Keep last known valid price if store temporarily rate-limits
                     new_prices[store] = prev_prices[store]
 
             if not new_prices:
@@ -256,7 +236,7 @@ def lambda_handler(event, context):
             history = prod.get('priceHistory', [])
             history_entry = {'date': timestamp, 'prices': new_prices}
             history.append(history_entry)
-            history = history[-30:]  # Keep last 30 data points
+            history = history[-30:]
 
             products_table.update_item(
                 Key={'productId': pid},
@@ -269,7 +249,6 @@ def lambda_handler(event, context):
             )
             updated_count += 1
 
-            # Check watchlists for target price drop (UC-08 & UC-09)
             best_store = min(new_prices, key=lambda k: float(new_prices[k]))
             best_price = float(new_prices[best_store])
             best_url = store_urls.get(best_store, '')
