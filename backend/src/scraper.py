@@ -254,14 +254,23 @@ def lambda_handler(event, context):
             )
             updated_count += 1
 
-            best_store = min(new_prices, key=lambda k: float(new_prices[k]))
-            best_price = float(new_prices[best_store])
-            best_url = store_urls.get(best_store, '')
-
             w_res = watchlist_table.scan(
                 FilterExpression=boto3.dynamodb.conditions.Attr('productId').eq(pid)
             )
             for w_item in w_res.get('Items', []):
+                tracked_stores = w_item.get('trackedStores')
+                if tracked_stores is None:
+                    user_prices = new_prices
+                else:
+                    user_prices = {s: p for s, p in new_prices.items() if s in tracked_stores}
+
+                if not user_prices:
+                    continue
+
+                best_store = min(user_prices, key=lambda k: float(user_prices[k]))
+                best_price = float(user_prices[best_store])
+                best_url = store_urls.get(best_store, '')
+
                 target = float(w_item.get('targetPrice', 0))
                 already_sent = w_item.get('alertSent', False)
                 if best_price <= target and not already_sent:

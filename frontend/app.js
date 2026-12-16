@@ -393,7 +393,7 @@ async function removeFromWatchlist(productId) {
     }
 }
 
-// UC-06 & UC-07: Store Comparison Table & Price History Line Chart
+// UC-06 & UC-07: Store Comparison Table (with per-user store toggle) & Price History Line Chart
 function openDetailsModal(productId) {
     const item = watchlistItems.find(w => w.productId === productId);
     if (!item) return;
@@ -401,34 +401,74 @@ function openDetailsModal(productId) {
     document.getElementById('details-prod-name').textContent = item.name;
     document.getElementById('details-target-badge').textContent = `מחיר יעד מוגדר: ₪${item.targetPrice}`;
 
-    // Build Store Comparison Table (UC-06)
     const tbody = document.getElementById('details-stores-tbody');
-    const storeUrls = item.storeUrls || {};
+    const allStoreUrls = item.allStoreUrls || item.storeUrls || {};
+    const trackedSet = new Set(item.trackedStores || Object.keys(item.storeUrls || {}));
     const currentPrices = item.currentPrices || {};
 
-    const rows = Object.keys(storeUrls).map(store => ({
-        store,
-        price: currentPrices[store] !== undefined ? parseFloat(currentPrices[store]) : null,
-        url: storeUrls[store]
-    }));
+    const rows = Object.keys(allStoreUrls).map(store => {
+        const isTracked = trackedSet.has(store);
+        return {
+            store,
+            isTracked,
+            price: isTracked && currentPrices[store] !== undefined ? parseFloat(currentPrices[store]) : null,
+            url: allStoreUrls[store]
+        };
+    });
 
-    rows.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
-    const lowestPrice = rows.find(r => r.price !== null)?.price;
+    rows.sort((a, b) => {
+        if (a.isTracked !== b.isTracked) return a.isTracked ? -1 : 1;
+        return (a.price ?? Infinity) - (b.price ?? Infinity);
+    });
+    const lowestPrice = rows.find(r => r.isTracked && r.price !== null)?.price;
 
     tbody.innerHTML = rows.map(r => {
-        const isBest = r.price !== null && r.price === lowestPrice;
+        const isBest = r.isTracked && r.price !== null && r.price === lowestPrice;
+        const actionBtn = r.isTracked
+            ? `<button class="btn-danger" style="padding: 4px 10px; font-size: 0.85rem;" onclick="toggleUserTrackedStore('${item.productId}', '${r.store}', false)">הסר ממעקב</button>`
+            : `<button class="btn-primary" style="padding: 4px 10px; font-size: 0.85rem;" onclick="toggleUserTrackedStore('${item.productId}', '${r.store}', true)">+ החזר למעקב</button>`;
+
         return `
-            <tr class="${isBest ? 'best-price-row' : ''}">
+            <tr class="${isBest ? 'best-price-row' : ''}" style="${!r.isTracked ? 'opacity: 0.55;' : ''}">
                 <td>${r.store} ${isBest ? '🏆' : ''}</td>
-                <td>${r.price !== null ? `₪${r.price}` : 'טרם נסרק'}</td>
-                <td><a href="${r.url}" target="_blank" rel="noopener">מעבר לחנות ↗</a></td>
+                <td>${!r.isTracked ? 'לא במעקב' : (r.price !== null ? `₪${r.price}` : 'טרם נסרק')}</td>
+                <td>
+                    <a href="${r.url}" target="_blank" rel="noopener">מעבר לחנות ↗</a>
+                    <div style="margin-top: 6px;">${actionBtn}</div>
+                </td>
             </tr>
         `;
     }).join('');
 
-    // Build Price History Line Chart with Chart.js (UC-07)
     renderPriceHistoryChart(item);
     document.getElementById('details-modal').classList.remove('hidden');
+}
+
+async function toggleUserTrackedStore(productId, storeName, enable) {
+    const item = watchlistItems.find(w => w.productId === productId);
+    if (!item) return;
+
+    const currentTracked = new Set(item.trackedStores || Object.keys(item.storeUrls || {}));
+    if (enable) {
+        currentTracked.add(storeName);
+    } else {
+        if (currentTracked.size <= 1) {
+            showToast('חובה להשאיר לפחות חנות אחת במעקב', 'error');
+            return;
+        }
+        currentTracked.delete(storeName);
+    }
+
+    try {
+        await apiCall(`/watchlist/${productId}`, 'PUT', {
+            trackedStores: Array.from(currentTracked)
+        });
+        showToast(enable ? `${storeName} הוחזרה למעקב שלך` : `${storeName} הוסרה מהמעקב שלך`, 'success');
+        await loadWatchlist();
+        openDetailsModal(productId);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
 }
 
 function renderPriceHistoryChart(item) {
@@ -439,7 +479,7 @@ function renderPriceHistoryChart(item) {
 
     const history = item.priceHistory || [];
     const labels = history.map(h => h.date);
-    const stores = Object.keys(item.storeUrls || {});
+    const stores = item.trackedStores || Object.keys(item.storeUrls || {});
     const palette = {
         TMS: '#2563eb',
         Ivory: '#16a34a',
@@ -602,7 +642,7 @@ async function triggerManualScrape() {
     try {
         const res = await apiCall('/scrape', 'POST');
         if (res.emailErrors && res.emailErrors.length > 0) {
-            showToast(`הסריקה הושלמה, אך SES חסם שליחת מייל לכתובת לא מאומתת: ${res.emailErrors[0]}`, 'error');
+            showToast(`הסריקה הושלמה, אך שליחת המייל נכשלה: ${res.emailErrors[0]}`, 'error');
         } else {
             showToast(`הסריקה הושלמה! עודכנו ${res.productsUpdated} מוצרים ונשלחו ${res.alertsSent} התראות למייל.`, 'success');
         }
